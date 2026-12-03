@@ -14,7 +14,7 @@ function InflowCell({ stock, unit }) {
     `${(amount / INFLOW_UNITS[unit]).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} ${unit}`
   )
   if (!stock.daily_net_inflows?.length) {
-    return <td>{format(stock.net_inflow_cny)}{stock.net_inflow_date && <small>（新浪 {stock.net_inflow_date}）</small>}</td>
+    return <td>{format(stock.net_inflow_cny)}{stock.net_inflow_date && <small>（{stock.net_inflow_date}）</small>}</td>
   }
   return <td>
     <ul className="dailyInflows" aria-label="新浪逐日资金净流入">

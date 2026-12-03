@@ -242,6 +242,9 @@ class AkShareProvider(StockDataProvider):
         df = self._get_realtime_snapshot()
         out = df[["f12", "f62"]].copy()
         out.columns = ["code", "net_inflow_cny"]
+        timestamps = pd.to_datetime(pd.to_numeric(df["f124"], errors="coerce"), unit="s", utc=True)
+        dates = timestamps.dt.tz_convert(SHANGHAI).dt.strftime("%Y-%m-%d")
+        out["net_inflow_date"] = dates.where(dates.notna(), None)
         return _normalize_codes(out)
 
     def get_recent_money_flow(self, codes: list[str], days: int, threshold: float) -> pd.DataFrame:

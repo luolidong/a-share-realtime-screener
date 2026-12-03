@@ -81,3 +81,13 @@ def test_recent_money_flow_waits_for_latest_sina_publication(monkeypatch):
     monkeypatch.setattr(akshare_provider, "_fetch_daily_money_flow", lambda *_: dict.fromkeys(prior, 150_000_000))
     result = akshare_provider.AkShareProvider().get_recent_money_flow(["600001"], 3, 100_000_000)
     assert result["net_inflow_date"].tolist() == [prior[-1]]
+
+
+def test_realtime_money_flow_uses_snapshot_date_in_shanghai(monkeypatch):
+    provider = akshare_provider.AkShareProvider()
+    snapshot = pd.DataFrame([
+        {"f12": "000001", "f62": 120_000_000, "f124": pd.Timestamp("2026-11-26T17:00Z").timestamp()},
+        {"f12": "000002", "f62": 150_000_000, "f124": None},
+    ])
+    monkeypatch.setattr(provider, "_get_realtime_snapshot", lambda: snapshot)
+    assert provider.get_realtime_money_flow()["net_inflow_date"].tolist() == ["2026-11-27", None]
