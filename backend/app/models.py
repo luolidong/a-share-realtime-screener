@@ -16,6 +16,11 @@ class ScreeningRules:
             raise ValueError("net_inflow_days 必须是 1 到 100 的整数")
 
 
+class DailyNetInflow(BaseModel):
+    date: str
+    net_inflow_cny: float
+
+
 class StockResult(BaseModel):
     code: str
     name: str
@@ -24,5 +29,6 @@ class StockResult(BaseModel):
     turnover_rate: float | None = None
     net_inflow_cny: float | None = None
     net_inflow_date: str | None = None
+    daily_net_inflows: list[DailyNetInflow] | None = None
     net_profit_yoy: float | None = None
     revenue_yoy: float | None = None

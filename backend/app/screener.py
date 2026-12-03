@@ -56,8 +56,7 @@ def screen_stocks(provider: StockDataProvider, rules: ScreeningRules) -> pd.Data
     flows = flows.copy()
     flows["net_inflow_cny"] = pd.to_numeric(flows["net_inflow_cny"], errors="coerce")
     result_columns = ["code", "net_inflow_cny"]
-    if "net_inflow_date" in flows:
-        result_columns.append("net_inflow_date")
+    result_columns.extend(column for column in ("net_inflow_date", "daily_net_inflows") if column in flows)
     eligible = flows.loc[flows[threshold_column] > rules.net_inflow_min_cny, result_columns]
     matched = matched.merge(eligible, on="code", how="inner")
     return matched.sort_values(["net_inflow_cny", "turnover_rate"], ascending=[False, False]).reset_index(drop=True)

@@ -242,6 +242,9 @@ class AkShareProvider(StockDataProvider):
         df = self._get_realtime_snapshot()
         out = df[["f12", "f62"]].copy()
         out.columns = ["code", "net_inflow_cny"]
+        timestamps = pd.to_datetime(pd.to_numeric(df["f124"], errors="coerce"), unit="s", utc=True)
+        dates = timestamps.dt.tz_convert(SHANGHAI).dt.strftime("%Y-%m-%d")
+        out["net_inflow_date"] = dates.astype(object).where(dates.notna(), None)
         return _normalize_codes(out)
 
     def get_recent_money_flow(self, codes: list[str], days: int, threshold: float) -> pd.DataFrame:
@@ -269,8 +272,14 @@ class AkShareProvider(StockDataProvider):
         for code, daily in histories.items():
             amounts = [daily.get(day, math.nan) for day in sessions]
             if all(math.isfinite(amount) and amount > threshold for amount in amounts):
-                rows.append((code, amounts[-1], min(amounts), sessions[-1]))
-        return pd.DataFrame(rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny", "net_inflow_date"])
+                daily_net_inflows = [
+                    {"date": day, "net_inflow_cny": amount}
+                    for day, amount in zip(sessions, amounts)
+                ]
+                rows.append((code, amounts[-1], min(amounts), sessions[-1], daily_net_inflows))
+        return pd.DataFrame(
+            rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny", "net_inflow_date", "daily_net_inflows"]
+        )
 
     def get_financial_growth(self) -> pd.DataFrame:
         period = latest_reporting_period()
