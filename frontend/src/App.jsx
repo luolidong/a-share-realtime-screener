@@ -8,9 +8,13 @@ const cny = (v) => v == null ? '-' : `${(v / 1e8).toFixed(2)} 亿`
 const usd = (v) => v == null ? '-' : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : `$${(v / 1e6).toFixed(2)}M`
 function dateTime(v) { return v ? v.toLocaleString('zh-CN', { year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }) : '尚未查询' }
 
+const INFLOW_UNITS = { 亿: 1e8, 万: 1e4 }
+
 export default function App() {
   const [market, setMarket] = useState('cn')
   const [stocks, setStocks] = useState([])
+  const [inflowUnit, setInflowUnit] = useState('亿')
+  const inflowScale = INFLOW_UNITS[inflowUnit]
   const [rules, setRules] = useState(null)
   const [form, setForm] = useState(null)
   const [usForm, setUsForm] = useState(US_DEFAULTS)
@@ -55,9 +59,9 @@ export default function App() {
     || form.net_inflow_days < 1 || form.net_inflow_days > 100)
 
   const cnRuleText = useMemo(() => !form ? [] : [
-    `换手率 ${form.turnover_min}%–${form.turnover_max}%`, `连续 ${form.net_inflow_days} 个交易日主力净流入每日 > ${(form.net_inflow_min_cny/1e8).toFixed(2)} 亿`,
+    `换手率 ${form.turnover_min}%–${form.turnover_max}%`, `连续 ${form.net_inflow_days} 个交易日主力净流入每日 > ${Number((form.net_inflow_min_cny / inflowScale).toPrecision(12))} ${inflowUnit}`,
     `归母净利润同比 ≥ ${form.net_profit_yoy_min}%`, `营业总收入同比 ≥ ${form.revenue_yoy_min}%`
-  ], [form])
+  ], [form, inflowScale, inflowUnit])
 
   const isCN = market === 'cn'
   return <main className="page">
@@ -65,7 +69,17 @@ export default function App() {
     <header className="hero"><div><p className="eyebrow">{isCN?'A-SHARE':'U.S. STOCK'} ON-DEMAND SCREENER</p><h1>{isCN?'A股':'美股'}条件选股器</h1><p className="sub">{isCN?'手动查询当前行情、主力资金流与最新财报增长条件':'筛选当天强势、交易活跃且流动性充足的美股'}</p></div><button onClick={isCN?()=>refreshCN(form):refreshUS} disabled={loading || (isCN && invalidInflowDays)}>{loading?'查询中…':'立即查询'}</button></header>
 
     {isCN && form && <section className="rulesEditor cnRules">
-      <label>换手率最小值<input type="number" value={form.turnover_min} onChange={e=>setRule('turnover_min',e.target.value)}/></label><label>换手率最大值<input type="number" value={form.turnover_max} onChange={e=>setRule('turnover_max',e.target.value)}/></label><label>连续交易日（1–100）<input type="number" min="1" max="100" step="1" value={form.net_inflow_days || ''} onChange={e=>setRule('net_inflow_days',e.target.value)}/></label><label>每日主力净流入（亿元）<input type="number" step="0.1" value={form.net_inflow_min_cny/1e8} onChange={e=>setRule('net_inflow_min_cny',Number(e.target.value)*1e8)}/></label><label>净利润同比（%）<input type="number" value={form.net_profit_yoy_min} onChange={e=>setRule('net_profit_yoy_min',e.target.value)}/></label><label>营收同比（%）<input type="number" value={form.revenue_yoy_min} onChange={e=>setRule('revenue_yoy_min',e.target.value)}/></label><button onClick={()=>refreshCN(form)} disabled={loading || invalidInflowDays}>按当前条件查询</button>
+      <label>换手率最小值<input type="number" value={form.turnover_min} onChange={e=>setRule('turnover_min',e.target.value)}/></label><label>换手率最大值<input type="number" value={form.turnover_max} onChange={e=>setRule('turnover_max',e.target.value)}/></label><label>连续交易日（1–100）<input type="number" min="1" max="100" step="1" value={form.net_inflow_days || ''} onChange={e=>setRule('net_inflow_days',e.target.value)}/></label>
+      <div className="inflowField">
+        <label htmlFor="inflow-amount">每日主力净流入</label>
+        <div className="inflowControls">
+          <input id="inflow-amount" type="number" step="any" value={form.net_inflow_min_cny / inflowScale}
+            onChange={e => setRule('net_inflow_min_cny', Number(e.target.value) * inflowScale)} />
+          <select aria-label="每日主力净流入单位" value={inflowUnit} onChange={e => setInflowUnit(e.target.value)}>
+            {Object.keys(INFLOW_UNITS).map(unit => <option key={unit} value={unit}>{unit}</option>)}
+          </select>
+        </div>
+      </div><label>净利润同比（%）<input type="number" value={form.net_profit_yoy_min} onChange={e=>setRule('net_profit_yoy_min',e.target.value)}/></label><label>营收同比（%）<input type="number" value={form.revenue_yoy_min} onChange={e=>setRule('revenue_yoy_min',e.target.value)}/></label><button onClick={()=>refreshCN(form)} disabled={loading || invalidInflowDays}>按当前条件查询</button>
     </section>}
 
     {!isCN && <section className="rulesEditor usRules">
