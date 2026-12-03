@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 import pandas as pd
+import pytest
 
 from app.providers import akshare_provider
 from app.providers.akshare_provider import _normalize_codes, latest_reporting_period
@@ -51,14 +52,21 @@ def test_recent_money_flow_requires_every_requested_session(monkeypatch):
         "600002": {"2026-11-25": 150_000_000, sessions[0]: 200_000_000, sessions[2]: 300_000_000},
         "600003": dict(zip(sessions, [150_000_000, float("nan"), 200_000_000])),
     }
-    monkeypatch.setattr(akshare_provider, "_fetch_daily_money_flow", histories.__getitem__)
+    def fetch_daily(code):
+        if code == "002407":
+            raise akshare_provider.DailyMoneyFlowUnavailable(code)
+        return histories[code]
+
+    monkeypatch.setattr(akshare_provider, "_fetch_daily_money_flow", fetch_daily)
     snapshot = pd.DataFrame([
         {"f12": "600001", "f62": 200_000_000, "f124": pd.Timestamp("2026-11-30T03:00Z").timestamp()},
         {"f12": "600002", "f62": 120_000_000, "f124": pd.Timestamp("2026-11-27T07:00Z").timestamp()},
     ])
     provider = akshare_provider.AkShareProvider()
     monkeypatch.setattr(provider, "_get_realtime_snapshot", lambda: snapshot)
-    result = provider.get_recent_money_flow(list(histories), 3, 100_000_000)
+    result = provider.get_recent_money_flow(["002407", *histories], 3, 100_000_000)
     assert result.to_dict(orient="records") == [
         {"code": "600001", "net_inflow_cny": 200_000_000, "min_daily_inflow_cny": 110_000_000}
     ]
+    with pytest.raises(akshare_provider.DailyMoneyFlowUnavailable, match="均请求失败"):
+        provider.get_recent_money_flow(["002407"], 3, 100_000_000)
