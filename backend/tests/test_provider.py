@@ -45,28 +45,35 @@ def test_recent_sessions_skip_weekend_and_preopen(monkeypatch):
 
 
 def test_recent_money_flow_requires_every_requested_session(monkeypatch):
-    sessions = ("2026-11-26", "2026-11-27", "2026-11-30")
+    sessions = ("2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27")
     monkeypatch.setattr(akshare_provider, "_recent_trading_days", lambda *_: sessions)
     histories = {
-        "600001": {sessions[0]: 150_000_000, sessions[1]: 110_000_000},
-        "600002": {"2026-11-25": 150_000_000, sessions[0]: 200_000_000, sessions[2]: 300_000_000},
-        "600003": dict(zip(sessions, [150_000_000, float("nan"), 200_000_000])),
+        "600001": dict(zip(sessions[1:], [150_000_000, 110_000_000, 200_000_000])),
+        "600002": {sessions[0]: 150_000_000, sessions[1]: 200_000_000, sessions[3]: 300_000_000},
+        "600003": dict(zip(sessions[1:], [150_000_000, float("nan"), 200_000_000])),
     }
-    def fetch_daily(code):
+
+    def fetch_daily(code, limit):
+        assert limit == 4
         if code == "002407":
             raise akshare_provider.DailyMoneyFlowUnavailable(code)
         return histories[code]
 
     monkeypatch.setattr(akshare_provider, "_fetch_daily_money_flow", fetch_daily)
-    snapshot = pd.DataFrame([
-        {"f12": "600001", "f62": 200_000_000, "f124": pd.Timestamp("2026-11-30T03:00Z").timestamp()},
-        {"f12": "600002", "f62": 120_000_000, "f124": pd.Timestamp("2026-11-27T07:00Z").timestamp()},
-    ])
     provider = akshare_provider.AkShareProvider()
-    monkeypatch.setattr(provider, "_get_realtime_snapshot", lambda: snapshot)
     result = provider.get_recent_money_flow(["002407", *histories], 3, 100_000_000)
     assert result.to_dict(orient="records") == [
-        {"code": "600001", "net_inflow_cny": 200_000_000, "min_daily_inflow_cny": 110_000_000}
+        {"code": "600001", "net_inflow_cny": 200_000_000, "min_daily_inflow_cny": 110_000_000,
+         "net_inflow_date": "2026-11-27"}
     ]
-    with pytest.raises(akshare_provider.DailyMoneyFlowUnavailable, match="均请求失败"):
+    with pytest.raises(akshare_provider.DailyMoneyFlowUnavailable, match="请求失败"):
         provider.get_recent_money_flow(["002407"], 3, 100_000_000)
+
+
+def test_recent_money_flow_waits_for_latest_sina_publication(monkeypatch):
+    today = datetime.now(akshare_provider.SHANGHAI).date().isoformat()
+    prior = ("2020-05-06", "2020-05-07", "2020-05-08")
+    monkeypatch.setattr(akshare_provider, "_recent_trading_days", lambda *_: (*prior, today))
+    monkeypatch.setattr(akshare_provider, "_fetch_daily_money_flow", lambda *_: dict.fromkeys(prior, 150_000_000))
+    result = akshare_provider.AkShareProvider().get_recent_money_flow(["600001"], 3, 100_000_000)
+    assert result["net_inflow_date"].tolist() == [prior[-1]]
