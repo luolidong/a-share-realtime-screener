@@ -4,11 +4,26 @@ const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://127.0.0.1:8000'
 const US_DEFAULTS = { pct_min: 2, pct_max: 10, rvol_min: 1.5, amount_min_usd: 50000000, market_cap_min_usd: 1000000000 }
 
 const pct = (v) => v == null ? '-' : `${Number(v).toFixed(2)}%`
-const cny = (v) => v == null ? '-' : `${(v / 1e8).toFixed(2)} 亿`
 const usd = (v) => v == null ? '-' : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : `$${(v / 1e6).toFixed(2)}M`
 function dateTime(v) { return v ? v.toLocaleString('zh-CN', { year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }) : '尚未查询' }
 
 const INFLOW_UNITS = { 亿: 1e8, 万: 1e4 }
+
+function InflowCell({ stock, unit }) {
+  const format = amount => amount == null ? '—' : (
+    `${(amount / INFLOW_UNITS[unit]).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} ${unit}`
+  )
+  if (!stock.daily_net_inflows?.length) {
+    return <td>{format(stock.net_inflow_cny)}{stock.net_inflow_date && <small>（新浪 {stock.net_inflow_date}）</small>}</td>
+  }
+  return <td>
+    <ul className="dailyInflows" aria-label="新浪逐日资金净流入">
+      {stock.daily_net_inflows.map(day => <li key={day.date}>
+        <time dateTime={day.date}>{day.date}</time><span>{format(day.net_inflow_cny)}</span>
+      </li>)}
+    </ul>
+  </td>
+}
 
 export default function App() {
   const [market, setMarket] = useState('cn')
@@ -93,7 +108,7 @@ export default function App() {
     {error && <div className="error">{error}</div>}
     <section className="tableWrap"><table><thead>{isCN?<tr><th>代码</th><th>名称</th><th>现价</th><th>涨跌幅</th><th>换手率</th><th>资金净流入</th><th>净利润同比</th><th>营收同比</th></tr>:<tr><th>代码</th><th>公司</th><th>现价</th><th>涨跌幅</th><th>RVOL</th><th>成交量</th><th>成交额</th><th>市值</th></tr>}</thead><tbody>
       {!loading && updatedAt && stocks.length===0 && !error && <tr><td colSpan="8" className="empty">当前没有同时满足条件的股票</td></tr>}{!loading && !updatedAt && !error && <tr><td colSpan="8" className="empty">点击“立即查询”获取当前符合条件的股票</td></tr>}
-      {stocks.map(s => isCN?<tr key={s.code}><td className="code">{s.code}</td><td>{s.name}</td><td>{s.price??'-'}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{pct(s.turnover_rate)}</td><td>{cny(s.net_inflow_cny)}{s.net_inflow_date && <small>（新浪 {s.net_inflow_date}）</small>}</td><td>{pct(s.net_profit_yoy)}</td><td>{pct(s.revenue_yoy)}</td></tr>:<tr key={s.symbol}><td className="code">{s.symbol}</td><td>{s.name}</td><td>{s.price==null?'-':`$${s.price.toFixed(2)}`}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{s.rvol?.toFixed(2)??'-'}</td><td>{s.volume?.toLocaleString()??'-'}</td><td>{usd(s.amount_usd)}</td><td>{usd(s.market_cap_usd)}</td></tr>)}
+      {stocks.map(s => isCN?<tr key={s.code}><td className="code">{s.code}</td><td>{s.name}</td><td>{s.price??'-'}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{pct(s.turnover_rate)}</td><InflowCell stock={s} unit={inflowUnit} /><td>{pct(s.net_profit_yoy)}</td><td>{pct(s.revenue_yoy)}</td></tr>:<tr key={s.symbol}><td className="code">{s.symbol}</td><td>{s.name}</td><td>{s.price==null?'-':`$${s.price.toFixed(2)}`}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{s.rvol?.toFixed(2)??'-'}</td><td>{s.volume?.toLocaleString()??'-'}</td><td>{usd(s.amount_usd)}</td><td>{usd(s.market_cap_usd)}</td></tr>)}
     </tbody></table></section>
   </main>
 }

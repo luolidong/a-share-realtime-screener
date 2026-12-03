@@ -64,7 +64,11 @@ def test_recent_money_flow_requires_every_requested_session(monkeypatch):
     result = provider.get_recent_money_flow(["002407", *histories], 3, 100_000_000)
     assert result.to_dict(orient="records") == [
         {"code": "600001", "net_inflow_cny": 200_000_000, "min_daily_inflow_cny": 110_000_000,
-         "net_inflow_date": "2026-11-27"}
+         "net_inflow_date": "2026-11-27", "daily_net_inflows": [
+             {"date": "2026-11-25", "net_inflow_cny": 150_000_000},
+             {"date": "2026-11-26", "net_inflow_cny": 110_000_000},
+             {"date": "2026-11-27", "net_inflow_cny": 200_000_000},
+         ]}
     ]
     with pytest.raises(akshare_provider.DailyMoneyFlowUnavailable, match="请求失败"):
         provider.get_recent_money_flow(["002407"], 3, 100_000_000)

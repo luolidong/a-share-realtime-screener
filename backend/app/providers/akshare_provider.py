@@ -269,8 +269,14 @@ class AkShareProvider(StockDataProvider):
         for code, daily in histories.items():
             amounts = [daily.get(day, math.nan) for day in sessions]
             if all(math.isfinite(amount) and amount > threshold for amount in amounts):
-                rows.append((code, amounts[-1], min(amounts), sessions[-1]))
-        return pd.DataFrame(rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny", "net_inflow_date"])
+                daily_net_inflows = [
+                    {"date": day, "net_inflow_cny": amount}
+                    for day, amount in zip(sessions, amounts)
+                ]
+                rows.append((code, amounts[-1], min(amounts), sessions[-1], daily_net_inflows))
+        return pd.DataFrame(
+            rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny", "net_inflow_date", "daily_net_inflows"]
+        )
 
     def get_financial_growth(self) -> pd.DataFrame:
         period = latest_reporting_period()
