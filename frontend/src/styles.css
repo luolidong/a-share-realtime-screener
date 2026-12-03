@@ -14,8 +14,12 @@ h1 { margin: 5px 0 6px; font-size: clamp(30px, 5vw, 54px); }
 .rulesEditor { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 12px; align-items: end; padding: 16px; margin-bottom: 14px; border: 1px solid #203650; background: rgba(11, 25, 43, .9); border-radius: 14px; }
 .rulesEditor.cnRules { grid-template-columns: repeat(6, minmax(0, 1fr)) auto; }
 .rulesEditor label { display: grid; gap: 7px; color: #91a4bd; font-size: 12px; }
-.rulesEditor input { width: 100%; border: 1px solid #2a4463; border-radius: 9px; background: #071321; color: #e8eef9; padding: 10px 11px; outline: none; }
-.rulesEditor input:focus { border-color: #71a8ff; }
+.inflowField { display: grid; gap: 7px; min-width: 0; }
+.inflowControls { display: flex; gap: 6px; }
+.inflowControls input { min-width: 0; }
+.rulesEditor input, .rulesEditor select { width: 100%; border: 1px solid #2a4463; border-radius: 9px; background: #071321; color: #e8eef9; padding: 10px 11px; outline: none; }
+.rulesEditor select { width: auto; padding-inline: 6px; }
+.rulesEditor input:focus, .rulesEditor select:focus { border-color: #71a8ff; }
 .rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .rule { padding: 16px; border: 1px solid #203650; background: #0b192b; border-radius: 12px; color: #c8d8ed; }
 .notice { color:#9db0c8; border:1px solid #27415e; background:rgba(15,34,55,.7); border-radius:10px; padding:12px 15px; font-size:13px; margin-bottom:14px; }
