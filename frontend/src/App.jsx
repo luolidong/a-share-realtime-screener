@@ -51,18 +51,21 @@ export default function App() {
   function setRule(key, value) { setForm(p => ({...p, [key]:Number(value)})) }
   function setUS(key, value) { setUsForm(p => ({...p, [key]:Number(value)})) }
 
+  const invalidInflowDays = form && (!Number.isInteger(form.net_inflow_days)
+    || form.net_inflow_days < 1 || form.net_inflow_days > 100)
+
   const cnRuleText = useMemo(() => !form ? [] : [
-    `换手率 ${form.turnover_min}%–${form.turnover_max}%`, `主力净流入 > ${(form.net_inflow_min_cny/1e8).toFixed(2)} 亿`,
+    `换手率 ${form.turnover_min}%–${form.turnover_max}%`, `连续 ${form.net_inflow_days} 个交易日主力净流入每日 > ${(form.net_inflow_min_cny/1e8).toFixed(2)} 亿`,
     `归母净利润同比 ≥ ${form.net_profit_yoy_min}%`, `营业总收入同比 ≥ ${form.revenue_yoy_min}%`
   ], [form])
 
   const isCN = market === 'cn'
   return <main className="page">
     <nav className="marketTabs"><button className={isCN?'active':''} onClick={() => switchMarket('cn')}>A股看板</button><button className={!isCN?'active':''} onClick={() => switchMarket('us')}>美股看板</button></nav>
-    <header className="hero"><div><p className="eyebrow">{isCN?'A-SHARE':'U.S. STOCK'} ON-DEMAND SCREENER</p><h1>{isCN?'A股':'美股'}条件选股器</h1><p className="sub">{isCN?'手动查询当前行情、主力资金流与最新财报增长条件':'筛选当天强势、交易活跃且流动性充足的美股'}</p></div><button onClick={isCN?()=>refreshCN(form):refreshUS} disabled={loading}>{loading?'查询中…':'立即查询'}</button></header>
+    <header className="hero"><div><p className="eyebrow">{isCN?'A-SHARE':'U.S. STOCK'} ON-DEMAND SCREENER</p><h1>{isCN?'A股':'美股'}条件选股器</h1><p className="sub">{isCN?'手动查询当前行情、主力资金流与最新财报增长条件':'筛选当天强势、交易活跃且流动性充足的美股'}</p></div><button onClick={isCN?()=>refreshCN(form):refreshUS} disabled={loading || (isCN && invalidInflowDays)}>{loading?'查询中…':'立即查询'}</button></header>
 
-    {isCN && form && <section className="rulesEditor">
-      <label>换手率最小值<input type="number" value={form.turnover_min} onChange={e=>setRule('turnover_min',e.target.value)}/></label><label>换手率最大值<input type="number" value={form.turnover_max} onChange={e=>setRule('turnover_max',e.target.value)}/></label><label>主力净流入（亿元）<input type="number" step="0.1" value={form.net_inflow_min_cny/1e8} onChange={e=>setRule('net_inflow_min_cny',Number(e.target.value)*1e8)}/></label><label>净利润同比（%）<input type="number" value={form.net_profit_yoy_min} onChange={e=>setRule('net_profit_yoy_min',e.target.value)}/></label><label>营收同比（%）<input type="number" value={form.revenue_yoy_min} onChange={e=>setRule('revenue_yoy_min',e.target.value)}/></label><button onClick={()=>refreshCN(form)} disabled={loading}>按当前条件查询</button>
+    {isCN && form && <section className="rulesEditor cnRules">
+      <label>换手率最小值<input type="number" value={form.turnover_min} onChange={e=>setRule('turnover_min',e.target.value)}/></label><label>换手率最大值<input type="number" value={form.turnover_max} onChange={e=>setRule('turnover_max',e.target.value)}/></label><label>连续交易日（1–100）<input type="number" min="1" max="100" step="1" value={form.net_inflow_days || ''} onChange={e=>setRule('net_inflow_days',e.target.value)}/></label><label>每日主力净流入（亿元）<input type="number" step="0.1" value={form.net_inflow_min_cny/1e8} onChange={e=>setRule('net_inflow_min_cny',Number(e.target.value)*1e8)}/></label><label>净利润同比（%）<input type="number" value={form.net_profit_yoy_min} onChange={e=>setRule('net_profit_yoy_min',e.target.value)}/></label><label>营收同比（%）<input type="number" value={form.revenue_yoy_min} onChange={e=>setRule('revenue_yoy_min',e.target.value)}/></label><button onClick={()=>refreshCN(form)} disabled={loading || invalidInflowDays}>按当前条件查询</button>
     </section>}
 
     {!isCN && <section className="rulesEditor usRules">
@@ -73,7 +76,7 @@ export default function App() {
     {!isCN && <div className="notice">美股第一版已启用实时行情、成交额、市值和 20 日平均成交量计算 RVOL；营收同比与 EPS 增长筛选将在财报数据源稳定性验证后接入。</div>}
     <section className="summary"><div><span>符合股票</span><strong>{stocks.length}</strong></div><div><span>最后查询时间</span><strong>{dateTime(updatedAt)}</strong></div></section>
     {error && <div className="error">{error}</div>}
-    <section className="tableWrap"><table><thead>{isCN?<tr><th>代码</th><th>名称</th><th>现价</th><th>涨跌幅</th><th>换手率</th><th>主力净流入</th><th>净利润同比</th><th>营收同比</th></tr>:<tr><th>代码</th><th>公司</th><th>现价</th><th>涨跌幅</th><th>RVOL</th><th>成交量</th><th>成交额</th><th>市值</th></tr>}</thead><tbody>
+    <section className="tableWrap"><table><thead>{isCN?<tr><th>代码</th><th>名称</th><th>现价</th><th>涨跌幅</th><th>换手率</th><th>最近交易日主力净流入</th><th>净利润同比</th><th>营收同比</th></tr>:<tr><th>代码</th><th>公司</th><th>现价</th><th>涨跌幅</th><th>RVOL</th><th>成交量</th><th>成交额</th><th>市值</th></tr>}</thead><tbody>
       {!loading && updatedAt && stocks.length===0 && !error && <tr><td colSpan="8" className="empty">当前没有同时满足条件的股票</td></tr>}{!loading && !updatedAt && !error && <tr><td colSpan="8" className="empty">点击“立即查询”获取当前符合条件的股票</td></tr>}
       {stocks.map(s => isCN?<tr key={s.code}><td className="code">{s.code}</td><td>{s.name}</td><td>{s.price??'-'}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{pct(s.turnover_rate)}</td><td>{cny(s.net_inflow_cny)}</td><td>{pct(s.net_profit_yoy)}</td><td>{pct(s.revenue_yoy)}</td></tr>:<tr key={s.symbol}><td className="code">{s.symbol}</td><td>{s.name}</td><td>{s.price==null?'-':`$${s.price.toFixed(2)}`}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{s.rvol?.toFixed(2)??'-'}</td><td>{s.volume?.toLocaleString()??'-'}</td><td>{usd(s.amount_usd)}</td><td>{usd(s.market_cap_usd)}</td></tr>)}
     </tbody></table></section>

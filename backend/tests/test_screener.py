@@ -22,6 +22,15 @@ class FakeProvider(StockDataProvider):
             {"code": "000004", "net_inflow_cny": 90_000_000},
         ])
 
+    def get_recent_money_flow(self, codes, days, threshold):
+        assert codes == ["000001", "000004"]
+        assert days == 3
+        assert threshold == 100_000_000
+        return pd.DataFrame([
+            {"code": "000001", "net_inflow_cny": 150_000_000, "min_daily_inflow_cny": 110_000_000},
+            {"code": "000004", "net_inflow_cny": 200_000_000, "min_daily_inflow_cny": 100_000_000},
+        ])
+
     def get_financial_growth(self):
         return pd.DataFrame([
             {"code": "000001", "net_profit_yoy": 50, "revenue_yoy": 45},
@@ -33,4 +42,9 @@ class FakeProvider(StockDataProvider):
 
 def test_all_conditions_are_required():
     result = screen_stocks(FakeProvider(), ScreeningRules())
+    assert result["code"].tolist() == ["000001"]
+
+
+def test_one_day_uses_realtime_money_flow():
+    result = screen_stocks(FakeProvider(), ScreeningRules(net_inflow_days=1))
     assert result["code"].tolist() == ["000001"]
