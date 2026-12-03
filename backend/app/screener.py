@@ -12,7 +12,6 @@ REQUIRED_COLUMNS = {
     "price",
     "pct_change",
     "turnover_rate",
-    "net_inflow_cny",
     "net_profit_yoy",
     "revenue_yoy",
 }
@@ -20,10 +19,9 @@ REQUIRED_COLUMNS = {
 
 def screen_stocks(provider: StockDataProvider, rules: ScreeningRules) -> pd.DataFrame:
     quotes = provider.get_realtime_quotes()
-    flows = provider.get_realtime_money_flow()
     financials = provider.get_financial_growth()
 
-    df = quotes.merge(flows, on="code", how="inner").merge(financials, on="code", how="inner")
+    df = quotes.merge(financials, on="code", how="inner")
 
     missing = REQUIRED_COLUMNS.difference(df.columns)
     if missing:
@@ -33,7 +31,6 @@ def screen_stocks(provider: StockDataProvider, rules: ScreeningRules) -> pd.Data
         "price",
         "pct_change",
         "turnover_rate",
-        "net_inflow_cny",
         "net_profit_yoy",
         "revenue_yoy",
     ]
@@ -42,9 +39,22 @@ def screen_stocks(provider: StockDataProvider, rules: ScreeningRules) -> pd.Data
 
     matched = df[
         df["turnover_rate"].between(rules.turnover_min, rules.turnover_max, inclusive="both")
-        & (df["net_inflow_cny"] > rules.net_inflow_min_cny)
         & (df["net_profit_yoy"] >= rules.net_profit_yoy_min)
         & (df["revenue_yoy"] >= rules.revenue_yoy_min)
     ].copy()
 
+    if matched.empty:
+        return matched.assign(net_inflow_cny=pd.Series(dtype=float)).reset_index(drop=True)
+
+    if rules.net_inflow_days == 1:
+        flows = provider.get_realtime_money_flow()
+        threshold_column = "net_inflow_cny"
+    else:
+        flows = provider.get_recent_money_flow(matched["code"].tolist(), rules.net_inflow_days, rules.net_inflow_min_cny)
+        threshold_column = "min_daily_inflow_cny"
+
+    flows = flows.copy()
+    flows["net_inflow_cny"] = pd.to_numeric(flows["net_inflow_cny"], errors="coerce")
+    eligible = flows.loc[flows[threshold_column] > rules.net_inflow_min_cny, ["code", "net_inflow_cny"]]
+    matched = matched.merge(eligible, on="code", how="inner")
     return matched.sort_values(["net_inflow_cny", "turnover_rate"], ascending=[False, False]).reset_index(drop=True)

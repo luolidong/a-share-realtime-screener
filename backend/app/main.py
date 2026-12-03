@@ -44,11 +44,12 @@ def us_rules() -> dict:
     }
 
 
-def build_rules(turnover_min, turnover_max, net_inflow_min_cny, net_profit_yoy_min, revenue_yoy_min) -> ScreeningRules:
+def build_rules(turnover_min, turnover_max, net_inflow_min_cny, net_profit_yoy_min, revenue_yoy_min, net_inflow_days=None) -> ScreeningRules:
     base = load_rules()
     values = {
         "turnover_min": turnover_min,
         "turnover_max": turnover_max,
+        "net_inflow_days": net_inflow_days,
         "net_inflow_min_cny": net_inflow_min_cny,
         "net_profit_yoy_min": net_profit_yoy_min,
         "revenue_yoy_min": revenue_yoy_min,
@@ -67,8 +68,11 @@ def stocks(
     net_inflow_min_cny: float | None = Query(default=None),
     net_profit_yoy_min: float | None = Query(default=None),
     revenue_yoy_min: float | None = Query(default=None),
+    net_inflow_days: int | None = Query(default=None, ge=1, le=100),
 ) -> list[StockResult]:
-    active_rules = build_rules(turnover_min, turnover_max, net_inflow_min_cny, net_profit_yoy_min, revenue_yoy_min)
+    active_rules = build_rules(
+        turnover_min, turnover_max, net_inflow_min_cny, net_profit_yoy_min, revenue_yoy_min, net_inflow_days
+    )
     try:
         result = screen_stocks(provider, active_rules).head(limit)
         records = result.where(result.notna(), None).to_dict(orient="records")

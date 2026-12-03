@@ -3,7 +3,9 @@ from __future__ import annotations
 import math
 import random
 import time
-from datetime import date, datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, time as local_time, timedelta
+from functools import lru_cache
 from threading import Lock
 from zoneinfo import ZoneInfo
 
@@ -105,7 +107,7 @@ def _fetch_realtime_snapshot() -> pd.DataFrame:
         "fid": "f8",
         "ut": "bd1d9ddb04089700cf9c27f6f7426281",
         "fs": "m:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23,m:0 t:81 s:2048",
-        "fields": "f12,f14,f2,f3,f8,f62",
+        "fields": "f12,f14,f2,f3,f8,f62,f124",
     }
 
     rows: list[dict] = []
@@ -143,10 +145,66 @@ def _fetch_realtime_snapshot() -> pd.DataFrame:
         raise RuntimeError("Eastmoney realtime API returned no rows")
 
     frame = pd.DataFrame(rows)
+    if "f124" not in frame:
+        frame["f124"] = None
     for column in ("f2", "f3", "f8", "f62"):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
     frame = frame[frame["f8"] >= EASTMONEY_MIN_TURNOVER].copy()
     return frame.reset_index(drop=True)
+
+
+@lru_cache(maxsize=1)
+def _trading_calendar(as_of: date) -> tuple[date, ...]:
+    load_calendar = getattr(ak, "calendar_trade_date_hist_sina", None) or ak.tool_trade_date_hist_sina
+    dates = tuple(sorted(set(load_calendar()["trade_date"])))
+    if not dates or dates[-1].year < as_of.year:
+        raise RuntimeError("A股交易日历未更新")
+    return dates
+
+
+def _recent_trading_days(now: datetime, days: int) -> tuple[str, ...]:
+    today = now.date()
+    cutoff = today if now.time() >= local_time(9, 30) else today - timedelta(days=1)
+    dates = [day.isoformat() for day in _trading_calendar(today) if day <= cutoff]
+    if len(dates) < days:
+        raise RuntimeError("A股交易日历数据不足")
+    return tuple(dates[-days:])
+
+
+def _fetch_daily_money_flow(code: str) -> dict[str, float]:
+    market = 1 if code.startswith("6") else 0
+    params = {
+        "secid": f"{market}.{code}",
+        "klt": "101",
+        "lmt": "0",
+        "fields1": "f1,f2,f3,f7",
+        "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65",
+        "ut": "b2884a393a59ad64002292a3e90d46a5",
+    }
+    last_error = None
+    for host in ("push2his", "33.push2his"):
+        try:
+            response = curl_requests.get(
+                f"https://{host}.eastmoney.com/api/qt/stock/fflow/daykline/get",
+                params=params,
+                headers={"Referer": "https://data.eastmoney.com/"},
+                impersonate="chrome",
+                timeout=EASTMONEY_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("rc") != 0:
+                raise RuntimeError(f"rc={payload.get('rc')}")
+            rows = (payload.get("data") or {}).get("klines") or []
+            break
+        except (curl_requests.RequestsError, ValueError, RuntimeError) as exc:
+            last_error = exc
+    else:
+        raise RuntimeError(f"东方财富日资金流接口暂不可用：{code}") from last_error
+
+    fields = [row.split(",", 2) for row in rows]
+    amounts = pd.to_numeric([row[1] for row in fields], errors="coerce")
+    return {row[0]: amount for row, amount in zip(fields, amounts)}
 
 
 class AkShareProvider(StockDataProvider):
@@ -190,6 +248,24 @@ class AkShareProvider(StockDataProvider):
         out = df[["f12", "f62"]].copy()
         out.columns = ["code", "net_inflow_cny"]
         return _normalize_codes(out)
+
+    def get_recent_money_flow(self, codes: list[str], days: int, threshold: float) -> pd.DataFrame:
+        sessions = _recent_trading_days(datetime.now(SHANGHAI), days)
+        snapshot = self._get_realtime_snapshot()
+        latest = _normalize_codes(snapshot[["f12", "f62", "f124"]].rename(columns={"f12": "code"}))
+        quote_dates = pd.to_datetime(pd.to_numeric(latest["f124"], errors="coerce"), unit="s", utc=True)
+        latest = latest.loc[quote_dates.dt.tz_convert(SHANGHAI).dt.strftime("%Y-%m-%d") == sessions[-1]]
+        current = {code: amount for code, amount in zip(latest["code"], latest["f62"]) if math.isfinite(amount)}
+        codes = [code for code in codes if code not in current or current[code] > threshold]
+
+        rows = []
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            for code, daily in zip(codes, executor.map(_fetch_daily_money_flow, codes)):
+                amounts = [daily.get(day, math.nan) for day in sessions[:-1]]
+                amounts.append(current.get(code, daily.get(sessions[-1], math.nan)))
+                if all(math.isfinite(amount) for amount in amounts):
+                    rows.append((code, amounts[-1], min(amounts)))
+        return pd.DataFrame(rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny"])
 
     def get_financial_growth(self) -> pd.DataFrame:
         period = latest_reporting_period()
