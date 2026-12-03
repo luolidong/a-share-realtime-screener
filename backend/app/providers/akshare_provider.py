@@ -178,40 +178,28 @@ class DailyMoneyFlowUnavailable(RuntimeError):
     pass
 
 
-def _fetch_daily_money_flow(code: str) -> dict[str, float]:
-    market = 1 if code.startswith("6") else 0
-    params = {
-        "secid": f"{market}.{code}",
-        "klt": "101",
-        "lmt": "0",
-        "fields1": "f1,f2,f3,f7",
-        "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65",
-        "ut": "b2884a393a59ad64002292a3e90d46a5",
-    }
-    last_error = None
-    for host in ("push2his", "33.push2his"):
-        try:
-            response = curl_requests.get(
-                f"https://{host}.eastmoney.com/api/qt/stock/fflow/daykline/get",
-                params=params,
-                headers={"Referer": "https://data.eastmoney.com/"},
-                impersonate="chrome",
-                timeout=EASTMONEY_TIMEOUT_SECONDS,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            if payload.get("rc") != 0:
-                raise RuntimeError(f"rc={payload.get('rc')}")
-            rows = (payload.get("data") or {}).get("klines") or []
-            break
-        except (curl_requests.RequestsError, ValueError, RuntimeError) as exc:
-            last_error = exc
-    else:
-        raise DailyMoneyFlowUnavailable(f"东方财富日资金流接口暂不可用：{code}") from last_error
-
-    fields = [row.split(",", 2) for row in rows]
-    amounts = pd.to_numeric([row[1] for row in fields], errors="coerce")
-    return {row[0]: amount for row, amount in zip(fields, amounts)}
+def _fetch_daily_money_flow(code: str, limit: int) -> dict[str, float]:
+    if code.startswith(("4", "8", "92")):
+        return {}
+    market = "sh" if code.startswith("6") else "sz"
+    try:
+        response = curl_requests.get(
+            "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs",
+            params={"page": 1, "num": limit, "sort": "opendate", "asc": 0, "daima": f"{market}{code}"},
+            headers={"Referer": "https://finance.sina.com.cn/"},
+            impersonate="chrome",
+            timeout=EASTMONEY_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        records = response.json()
+        if not isinstance(records, list):
+            raise ValueError("unexpected Sina response")
+        return {
+            row["opendate"]: float(pd.to_numeric(row.get("netamount"), errors="coerce"))
+            for row in records
+        }
+    except (curl_requests.RequestsError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise DailyMoneyFlowUnavailable(f"新浪日资金流接口暂不可用：{code}") from exc
 
 
 class AkShareProvider(StockDataProvider):
@@ -257,32 +245,32 @@ class AkShareProvider(StockDataProvider):
         return _normalize_codes(out)
 
     def get_recent_money_flow(self, codes: list[str], days: int, threshold: float) -> pd.DataFrame:
-        sessions = _recent_trading_days(datetime.now(SHANGHAI), days)
-        snapshot = self._get_realtime_snapshot()
-        latest = _normalize_codes(snapshot[["f12", "f62", "f124"]].rename(columns={"f12": "code"}))
-        quote_dates = pd.to_datetime(pd.to_numeric(latest["f124"], errors="coerce"), unit="s", utc=True)
-        latest = latest.loc[quote_dates.dt.tz_convert(SHANGHAI).dt.strftime("%Y-%m-%d") == sessions[-1]]
-        current = {code: amount for code, amount in zip(latest["code"], latest["f62"]) if math.isfinite(amount)}
-        codes = [code for code in codes if code not in current or current[code] > threshold]
-
-        rows = []
-        failed = []
-        with ThreadPoolExecutor(max_workers=6) as executor:
-            requests = {code: executor.submit(_fetch_daily_money_flow, code) for code in codes}
+        now = datetime.now(SHANGHAI)
+        sessions = _recent_trading_days(now, days + 1)
+        histories = {}
+        failures = 0
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            requests = {code: executor.submit(_fetch_daily_money_flow, code, days + 1) for code in codes}
             for code, request in requests.items():
                 try:
-                    daily = request.result()
+                    histories[code] = request.result()
                 except DailyMoneyFlowUnavailable as exc:
-                    logger.warning("%s", exc)
-                    failed.append(code)
-                    continue
-                amounts = [daily.get(day, math.nan) for day in sessions[:-1]]
-                amounts.append(current.get(code, daily.get(sessions[-1], math.nan)))
-                if all(math.isfinite(amount) for amount in amounts):
-                    rows.append((code, amounts[-1], min(amounts)))
-        if failed and len(failed) == len(requests):
-            raise DailyMoneyFlowUnavailable(f"东方财富日资金流接口暂不可用，{len(failed)} 只候选股均请求失败")
-        return pd.DataFrame(rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny"])
+                    logger.warning("%s (%s)", exc, exc.__cause__)
+                    failures += 1
+        if failures and not any(histories.values()):
+            raise DailyMoneyFlowUnavailable(f"新浪日资金流接口暂不可用，{failures} 只候选股请求失败")
+
+        if sessions[-1] == now.date().isoformat() and not any(sessions[-1] in daily for daily in histories.values()):
+            sessions = sessions[:-1]
+        else:
+            sessions = sessions[1:]
+
+        rows = []
+        for code, daily in histories.items():
+            amounts = [daily.get(day, math.nan) for day in sessions]
+            if all(math.isfinite(amount) and amount > threshold for amount in amounts):
+                rows.append((code, amounts[-1], min(amounts), sessions[-1]))
+        return pd.DataFrame(rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny", "net_inflow_date"])
 
     def get_financial_growth(self) -> pd.DataFrame:
         period = latest_reporting_period()

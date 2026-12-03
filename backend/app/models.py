@@ -23,5 +23,6 @@ class StockResult(BaseModel):
     pct_change: float | None = None
     turnover_rate: float | None = None
     net_inflow_cny: float | None = None
+    net_inflow_date: str | None = None
     net_profit_yoy: float | None = None
     revenue_yoy: float | None = None

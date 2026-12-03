@@ -58,10 +58,11 @@ export default function App() {
   const invalidInflowDays = form && (!Number.isInteger(form.net_inflow_days)
     || form.net_inflow_days < 1 || form.net_inflow_days > 100)
 
+  const inflowLabel = form?.net_inflow_days === 1 ? '东方财富主力净流入' : '新浪资金净流入'
   const cnRuleText = useMemo(() => !form ? [] : [
-    `换手率 ${form.turnover_min}%–${form.turnover_max}%`, `连续 ${form.net_inflow_days} 个交易日主力净流入每日 > ${Number((form.net_inflow_min_cny / inflowScale).toPrecision(12))} ${inflowUnit}`,
+    `换手率 ${form.turnover_min}%–${form.turnover_max}%`, `连续 ${form.net_inflow_days} 个交易日${inflowLabel}每日 > ${Number((form.net_inflow_min_cny / inflowScale).toPrecision(12))} ${inflowUnit}`,
     `归母净利润同比 ≥ ${form.net_profit_yoy_min}%`, `营业总收入同比 ≥ ${form.revenue_yoy_min}%`
-  ], [form, inflowScale, inflowUnit])
+  ], [form, inflowScale, inflowUnit, inflowLabel])
 
   const isCN = market === 'cn'
   return <main className="page">
@@ -71,11 +72,11 @@ export default function App() {
     {isCN && form && <section className="rulesEditor cnRules">
       <label>换手率最小值<input type="number" value={form.turnover_min} onChange={e=>setRule('turnover_min',e.target.value)}/></label><label>换手率最大值<input type="number" value={form.turnover_max} onChange={e=>setRule('turnover_max',e.target.value)}/></label><label>连续交易日（1–100）<input type="number" min="1" max="100" step="1" value={form.net_inflow_days || ''} onChange={e=>setRule('net_inflow_days',e.target.value)}/></label>
       <div className="inflowField">
-        <label htmlFor="inflow-amount">每日主力净流入</label>
+        <label htmlFor="inflow-amount">每日{inflowLabel}</label>
         <div className="inflowControls">
           <input id="inflow-amount" type="number" step="any" value={form.net_inflow_min_cny / inflowScale}
             onChange={e => setRule('net_inflow_min_cny', Number(e.target.value) * inflowScale)} />
-          <select aria-label="每日主力净流入单位" value={inflowUnit} onChange={e => setInflowUnit(e.target.value)}>
+          <select aria-label="每日资金净流入单位" value={inflowUnit} onChange={e => setInflowUnit(e.target.value)}>
             {Object.keys(INFLOW_UNITS).map(unit => <option key={unit} value={unit}>{unit}</option>)}
           </select>
         </div>
@@ -90,9 +91,9 @@ export default function App() {
     {!isCN && <div className="notice">美股第一版已启用实时行情、成交额、市值和 20 日平均成交量计算 RVOL；营收同比与 EPS 增长筛选将在财报数据源稳定性验证后接入。</div>}
     <section className="summary"><div><span>符合股票</span><strong>{stocks.length}</strong></div><div><span>最后查询时间</span><strong>{dateTime(updatedAt)}</strong></div></section>
     {error && <div className="error">{error}</div>}
-    <section className="tableWrap"><table><thead>{isCN?<tr><th>代码</th><th>名称</th><th>现价</th><th>涨跌幅</th><th>换手率</th><th>最近交易日主力净流入</th><th>净利润同比</th><th>营收同比</th></tr>:<tr><th>代码</th><th>公司</th><th>现价</th><th>涨跌幅</th><th>RVOL</th><th>成交量</th><th>成交额</th><th>市值</th></tr>}</thead><tbody>
+    <section className="tableWrap"><table><thead>{isCN?<tr><th>代码</th><th>名称</th><th>现价</th><th>涨跌幅</th><th>换手率</th><th>资金净流入</th><th>净利润同比</th><th>营收同比</th></tr>:<tr><th>代码</th><th>公司</th><th>现价</th><th>涨跌幅</th><th>RVOL</th><th>成交量</th><th>成交额</th><th>市值</th></tr>}</thead><tbody>
       {!loading && updatedAt && stocks.length===0 && !error && <tr><td colSpan="8" className="empty">当前没有同时满足条件的股票</td></tr>}{!loading && !updatedAt && !error && <tr><td colSpan="8" className="empty">点击“立即查询”获取当前符合条件的股票</td></tr>}
-      {stocks.map(s => isCN?<tr key={s.code}><td className="code">{s.code}</td><td>{s.name}</td><td>{s.price??'-'}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{pct(s.turnover_rate)}</td><td>{cny(s.net_inflow_cny)}</td><td>{pct(s.net_profit_yoy)}</td><td>{pct(s.revenue_yoy)}</td></tr>:<tr key={s.symbol}><td className="code">{s.symbol}</td><td>{s.name}</td><td>{s.price==null?'-':`$${s.price.toFixed(2)}`}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{s.rvol?.toFixed(2)??'-'}</td><td>{s.volume?.toLocaleString()??'-'}</td><td>{usd(s.amount_usd)}</td><td>{usd(s.market_cap_usd)}</td></tr>)}
+      {stocks.map(s => isCN?<tr key={s.code}><td className="code">{s.code}</td><td>{s.name}</td><td>{s.price??'-'}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{pct(s.turnover_rate)}</td><td>{cny(s.net_inflow_cny)}{s.net_inflow_date && <small>（新浪 {s.net_inflow_date}）</small>}</td><td>{pct(s.net_profit_yoy)}</td><td>{pct(s.revenue_yoy)}</td></tr>:<tr key={s.symbol}><td className="code">{s.symbol}</td><td>{s.name}</td><td>{s.price==null?'-':`$${s.price.toFixed(2)}`}</td><td className={s.pct_change>=0?'up':'down'}>{pct(s.pct_change)}</td><td>{s.rvol?.toFixed(2)??'-'}</td><td>{s.volume?.toLocaleString()??'-'}</td><td>{usd(s.amount_usd)}</td><td>{usd(s.market_cap_usd)}</td></tr>)}
     </tbody></table></section>
   </main>
 }
