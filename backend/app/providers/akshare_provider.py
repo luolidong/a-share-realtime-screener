@@ -189,7 +189,10 @@ def _fetch_daily_money_flow(code: str) -> dict[str, float]:
         "ut": "b2884a393a59ad64002292a3e90d46a5",
     }
     last_error = None
-    for host in ("push2his", "33.push2his"):
+    hosts = ("push2his", "33.push2his", "push2his")
+    for attempt, host in enumerate(hosts):
+        if attempt == len(hosts) - 1:
+            time.sleep(random.uniform(0.5, 1.0))
         try:
             response = curl_requests.get(
                 f"https://{host}.eastmoney.com/api/qt/stock/fflow/daykline/get",
@@ -263,21 +266,23 @@ class AkShareProvider(StockDataProvider):
         quote_dates = pd.to_datetime(pd.to_numeric(latest["f124"], errors="coerce"), unit="s", utc=True)
         latest = latest.loc[quote_dates.dt.tz_convert(SHANGHAI).dt.strftime("%Y-%m-%d") == sessions[-1]]
         current = {code: amount for code, amount in zip(latest["code"], latest["f62"]) if math.isfinite(amount)}
-        codes = [code for code in codes if code not in current or current[code] > threshold]
+        if codes and not current:
+            raise DailyMoneyFlowUnavailable(f"缺少 {sessions[-1]} 的有效资金流快照")
+        codes = [code for code in codes if current.get(code, -math.inf) > threshold]
 
         rows = []
         failed = []
-        with ThreadPoolExecutor(max_workers=6) as executor:
+        with ThreadPoolExecutor(max_workers=3) as executor:
             requests = {code: executor.submit(_fetch_daily_money_flow, code) for code in codes}
             for code, request in requests.items():
                 try:
                     daily = request.result()
                 except DailyMoneyFlowUnavailable as exc:
-                    logger.warning("%s", exc)
+                    logger.warning("%s (%s)", exc, exc.__cause__)
                     failed.append(code)
                     continue
                 amounts = [daily.get(day, math.nan) for day in sessions[:-1]]
-                amounts.append(current.get(code, daily.get(sessions[-1], math.nan)))
+                amounts.append(current[code])
                 if all(math.isfinite(amount) for amount in amounts):
                     rows.append((code, amounts[-1], min(amounts)))
         if failed and len(failed) == len(requests):
