@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 import random
 import time
@@ -14,6 +15,8 @@ import pandas as pd
 from curl_cffi import requests as curl_requests
 
 from .base import StockDataProvider
+
+logger = logging.getLogger(__name__)
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -171,6 +174,10 @@ def _recent_trading_days(now: datetime, days: int) -> tuple[str, ...]:
     return tuple(dates[-days:])
 
 
+class DailyMoneyFlowUnavailable(RuntimeError):
+    pass
+
+
 def _fetch_daily_money_flow(code: str) -> dict[str, float]:
     market = 1 if code.startswith("6") else 0
     params = {
@@ -200,7 +207,7 @@ def _fetch_daily_money_flow(code: str) -> dict[str, float]:
         except (curl_requests.RequestsError, ValueError, RuntimeError) as exc:
             last_error = exc
     else:
-        raise RuntimeError(f"东方财富日资金流接口暂不可用：{code}") from last_error
+        raise DailyMoneyFlowUnavailable(f"东方财富日资金流接口暂不可用：{code}") from last_error
 
     fields = [row.split(",", 2) for row in rows]
     amounts = pd.to_numeric([row[1] for row in fields], errors="coerce")
@@ -259,12 +266,22 @@ class AkShareProvider(StockDataProvider):
         codes = [code for code in codes if code not in current or current[code] > threshold]
 
         rows = []
+        failed = []
         with ThreadPoolExecutor(max_workers=6) as executor:
-            for code, daily in zip(codes, executor.map(_fetch_daily_money_flow, codes)):
+            requests = {code: executor.submit(_fetch_daily_money_flow, code) for code in codes}
+            for code, request in requests.items():
+                try:
+                    daily = request.result()
+                except DailyMoneyFlowUnavailable as exc:
+                    logger.warning("%s", exc)
+                    failed.append(code)
+                    continue
                 amounts = [daily.get(day, math.nan) for day in sessions[:-1]]
                 amounts.append(current.get(code, daily.get(sessions[-1], math.nan)))
                 if all(math.isfinite(amount) for amount in amounts):
                     rows.append((code, amounts[-1], min(amounts)))
+        if failed and len(failed) == len(requests):
+            raise DailyMoneyFlowUnavailable(f"东方财富日资金流接口暂不可用，{len(failed)} 只候选股均请求失败")
         return pd.DataFrame(rows, columns=["code", "net_inflow_cny", "min_daily_inflow_cny"])
 
     def get_financial_growth(self) -> pd.DataFrame:
